@@ -1,0 +1,194 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum PatientSex { MALE FEMALE OTHER }
+enum OrderStatus { REGISTERED SAMPLE_COLLECTED PROCESSING RESULT_ENTERED REVIEWED APPROVED DELIVERED CANCELLED }
+enum PaymentStatus { UNPAID PARTIAL PAID REFUNDED }
+enum SampleStatus { PENDING COLLECTED RECEIVED REJECTED }
+enum AuditAction { CREATE UPDATE DELETE LOGIN LOGOUT APPROVE REJECT }
+
+model User {
+  id            String   @id @default(cuid())
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false)
+  image         String?
+  role          String   @default("TECHNICIAN")
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  sessions      Session[]
+  accounts      Account[]
+  createdOrders TestOrder[] @relation("OrderCreator")
+  enteredResults TestResult[] @relation("ResultEnteredBy")
+  reviewedResults TestResult[] @relation("ResultReviewedBy")
+  approvedReports TestOrder[] @relation("ReportApprover")
+  auditLogs     AuditLog[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Account {
+  id                    String   @id @default(cuid())
+  accountId             String
+  providerId            String
+  userId                String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([providerId, accountId])
+}
+
+model Verification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  @@index([identifier])
+}
+
+model Patient {
+  id          String   @id @default(cuid())
+  patientNo   String   @unique
+  fullName    String
+  mobile      String?
+  ageYears    Int?
+  ageMonths   Int?
+  sex         PatientSex?
+  address     String?
+  referredBy  String?
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  orders      TestOrder[]
+  @@index([fullName])
+  @@index([mobile])
+}
+
+model TestCategory {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  active    Boolean  @default(true)
+  tests     LabTest[]
+}
+
+model LabTest {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  name        String
+  specimen    String?
+  department  String?
+  instructions String?
+  active      Boolean  @default(true)
+  categoryId  String?
+  category    TestCategory? @relation(fields: [categoryId], references: [id])
+  rate        Decimal  @db.Decimal(10, 2)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  orderItems  TestOrderItem[]
+  @@index([name])
+}
+
+model TestOrder {
+  id              String      @id @default(cuid())
+  orderNo         String      @unique
+  patientId       String
+  patient         Patient     @relation(fields: [patientId], references: [id])
+  status          OrderStatus @default(REGISTERED)
+  paymentStatus   PaymentStatus @default(UNPAID)
+  subtotal        Decimal     @db.Decimal(10, 2)
+  discount        Decimal     @default(0) @db.Decimal(10, 2)
+  total           Decimal     @db.Decimal(10, 2)
+  amountPaid      Decimal     @default(0) @db.Decimal(10, 2)
+  notes           String?
+  createdById     String
+  createdBy       User        @relation("OrderCreator", fields: [createdById], references: [id])
+  approvedById    String?
+  approvedBy      User?       @relation("ReportApprover", fields: [approvedById], references: [id])
+  approvedAt      DateTime?
+  invoice         Invoice?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  items           TestOrderItem[]
+  @@index([patientId, createdAt])
+  @@index([status])
+}
+
+model TestOrderItem {
+  id          String   @id @default(cuid())
+  orderId     String
+  order       TestOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  testId      String
+  test        LabTest  @relation(fields: [testId], references: [id])
+  testName    String
+  rateAtOrder Decimal  @db.Decimal(10, 2)
+  sampleStatus SampleStatus @default(PENDING)
+  result      TestResult?
+  @@unique([orderId, testId])
+}
+
+model TestResult {
+  id            String   @id @default(cuid())
+  orderItemId   String   @unique
+  orderItem     TestOrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  values        Json
+  remarks       String?
+  enteredById   String
+  enteredBy     User     @relation("ResultEnteredBy", fields: [enteredById], references: [id])
+  reviewedById  String?
+  reviewedBy    User?    @relation("ResultReviewedBy", fields: [reviewedById], references: [id])
+  reviewedAt    DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model Invoice {
+  id          String   @id @default(cuid())
+  invoiceNo   String   @unique
+  orderId     String   @unique
+  order       TestOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  total       Decimal  @db.Decimal(10, 2)
+  paid        Decimal  @default(0) @db.Decimal(10, 2)
+  balance     Decimal  @db.Decimal(10, 2)
+  createdAt   DateTime @default(now())
+}
+
+model AuditLog {
+  id         String      @id @default(cuid())
+  userId     String?
+  user       User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action     AuditAction
+  entity     String
+  entityId   String?
+  details    Json?
+  ipAddress  String?
+  createdAt  DateTime    @default(now())
+  @@index([entity, entityId])
+  @@index([createdAt])
+}
