@@ -54,3 +54,45 @@ npm run dev
 
 ## Clinical / privacy safety
 यह केवल शुरुआती engineering foundation है, validated medical device या production laboratory information system नहीं। अभी वास्तविक मरीजों की पहचान योग्य जानकारी न डालें। Production से पहले access control, encryption, backups, restore test, audit logging, legal/privacy review, clinical validation और end-to-end security testing आवश्यक हैं। Final reports केवल अधिकृत pathologist द्वारा approve होनी चाहिए।
+
+## Phase 2 additions — Doctor, referral and finance foundation
+
+इस revision में ये foundational बदलाव जोड़े गए हैं:
+
+- Better Auth का Next.js catch-all endpoint: `src/app/api/auth/[...all]/route.ts`
+- Prisma client और auth config को `src/lib/` में रखा गया है ताकि `@/lib/...` imports resolve हों।
+- `/api/health` database connectivity check जोड़ा गया है।
+- Doctor directory schema: doctor code, name, qualification, specialization, clinic/hospital, mobile, address, locality, city, status और creator.
+- Test order में optional referring doctor relation.
+- Payment ledger: receipt number, payment/refund kind, amount, method, reference, date और staff member.
+- Expense ledger: category, description, amount, payment method, date और staff member.
+
+### अभी क्या बाकी है
+
+यह अभी भी backend foundation है, पूर्ण operational LIS नहीं। Doctor CRUD screens/APIs, patient registration/order/payment/expense APIs, session and role authorization on every route, admin bootstrap, email verification delivery, migration review, tests, PDF reports, backups/restore और clinical validation अलग implementation steps हैं। Daily collection को ledger entries से calculate करना होगा; केवल order total को cash received नहीं मानना है।
+
+### Safe setup
+
+1. Vercel में `DATABASE_URL`, `DIRECT_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` को सही environments में configure करें। Secret values को chat या screenshots में share न करें।
+2. `DATABASE_URL` को Neon pooled connection और `DIRECT_URL` को direct connection के रूप में configure करें।
+3. Local/controlled environment में schema review के बाद migration बनाएं; production database पर blind `db push` न चलाएं।
+4. `npm run db:generate` और migration apply करने के बाद `/api/health` जाँचें।
+5. Login/authorization और security tests पूरे होने तक वास्तविक patient data दर्ज न करें।
+
+Doctor/referral analytics केवल वास्तविक, दर्ज किए गए patient orders और payment ledger पर आधारित होने चाहिए। कोई काल्पनिक doctor या collection data seed नहीं किया गया है।
+
+### Doctor entry fields (Admin/authorized staff UI to be built)
+
+- Required: Doctor name and unique Doctor Code.
+- Optional: qualification, specialization, clinic/hospital, mobile, email, locality, full address, PIN code and notes.
+- Defaults: City = Prayagraj; State = Uttar Pradesh; Active = true.
+- Patient test order can link one referring Doctor; blank means walk-in/self-referred.
+- Do not prefill fabricated doctors. Add only verified doctors manually.
+
+### Collection accounting rules
+
+- Daily gross collection = successful PAYMENT ledger amounts for the date.
+- Refunds are separately recorded as REFUND and subtracted for net receipts.
+- UPI/Cash/Card/Bank Transfer remain separate payment methods.
+- Outstanding due = billed order amount minus net payments received, not the sum of test referrals.
+- Daily operating balance can show net receipts minus recorded expenses; this is an operational cash summary, not statutory accounting.
